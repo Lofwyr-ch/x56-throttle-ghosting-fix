@@ -133,10 +133,10 @@ def analyze(reports, ignore=frozenset()):
     print(f"... on button bytes (ghost presses)  : {ghosts}")
     if len(copies) >= 5 and len(copies) > 5 * luck:
         print(f"\n=> This throttle HAS the defect: {100 * len(copies) / len(reports):.2f} % of the reports are corrupted.")
-    elif len(copies) >= 5:
+    elif len(copies) >= 5 and len(copies) > 2 * luck:
         print("\n=> Unclear. Please open an issue on GitHub and attach the CSV file.")
-    elif found:
-        print("\n=> The defect was not seen, but something else flickers (worn button?). See --ignore.")
+    elif sum(2 <= g[1] <= 6 for g in found) >= 3:
+        print("\n=> The defect was not seen, but some buttons flicker by themselves (worn contact?). See --ignore.")
     else:
         print("\n=> The defect was not seen. If the fix was not loaded, this throttle looks healthy.")
     return found

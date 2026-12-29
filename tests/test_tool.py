@@ -51,7 +51,10 @@ def rows(reports):
 def test_analysis():
     assert "HAS the defect" in quiet(g.analyze, rows(sweep(4000, defect=0.01)))[1]
     assert "looks healthy" in quiet(g.analyze, rows(sweep(4000)))[1]
-    assert "HAS the defect" not in quiet(g.analyze, rows(sweep(4000, worn=True)))[1]
+    assert "worn contact" in quiet(g.analyze, rows(sweep(4000, worn=True)))[1]
+    flick = sweep(4000)  # one quick move of the mini-stick is not a fault
+    flick[100] = flick[100][:9] + bytes([flick[100][9] + 40]) + flick[100][10:]
+    assert "looks healthy" in quiet(g.analyze, rows(flick))[1]
     assert not g.glitches(rows(sweep(4000, worn=True)), {2})
     jump = sweep(200)
     jump[100] = bytes(make((g.levers(jump[100])[0] + 256) % 1024, g.levers(jump[100])[1]))

@@ -123,9 +123,11 @@ Good or bad, [open an issue](../../issues/new/choose) with both CSV files. They 
 
 The two remaining reports are one single ghost of about 16 ms. All these files are in [`captures/`](captures), with the commands to redo the replay yourself.
 
-**Live test of this version on throttle 1** (7599 reports): no ghost press, 60 short presses out of 60 seen and released, no lever jump.
+**Live tests of this version on throttle 1** (two runs, 16267 reports): no ghost press, no lever jump, 120 short presses out of 120 seen and released.
 
-**Not tested:** this exact version live on throttle 2 (an earlier one was), suspend and resume, long gaming sessions with this version, and any other PC.
+**Suspend and resume:** the program was still loaded afterwards (one try).
+
+**Not tested:** this exact version live on throttle 2 (an earlier one was), long gaming sessions with this version, and any other PC.
 
 ## What is in this repository
 
