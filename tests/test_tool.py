@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Tests tools/x56_ghost.py without a throttle: synthetic reports, then full guided runs on a fake device."""
+"""Tests the tools without a throttle: synthetic reports, then full guided runs on a fake device."""
 import contextlib
 import io
 import os
@@ -15,6 +15,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
 import x56_ghost as g  # noqa: E402
+import x56_watch as w  # noqa: E402
 
 DESC = bytes.fromhex("05010904")
 
@@ -59,6 +60,24 @@ def test_analysis():
     jump = sweep(200)
     jump[100] = bytes(make((g.levers(jump[100])[0] + 256) % 1024, g.levers(jump[100])[1]))
     assert len(g.lever_jumps(rows(jump))) == 1
+
+
+def test_watch():
+    """One real press, one 8 ms ghost, one marker, then the throttle is unplugged."""
+    a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    a.setblocking(False)
+    for held in ((), (5,), (), (28,), ()):
+        b.send(bytes(make(1, buttons=held)))
+    b.close()
+    out = io.StringIO()
+    reports, text = quiet(w.record, a.fileno(), out, 28)
+    assert len(reports) == 5 and out.getvalue().count("play;") == 5 and "MARKER" in text
+    times = (0, 1, 1.2, 9, 9.3, 20, 20.008, 25, 25.3)
+    downs = ((), (13,), (), (5,), (), (13,), (), (28,), ())
+    rs = [("play", t, bytes(make(1, buttons=d))) for t, d in zip(times, downs)]
+    assert [round(p[1], 3) for p in w.presses(rs)] == [.2, .3, .008, .3]
+    text = quiet(w.summary, rs, 28)[1]
+    assert "4 presses, 1 marker(s)" in text and "probably ghosts: 1" in text and "   8 ms" in text
 
 
 def test_captures():
@@ -200,6 +219,6 @@ def test_capture():
 
 
 if __name__ == "__main__":
-    for t in (test_analysis, test_captures, test_capture, test_verify):
+    for t in (test_analysis, test_watch, test_captures, test_capture, test_verify):
         t()
         print(f"ok   {t.__name__}")

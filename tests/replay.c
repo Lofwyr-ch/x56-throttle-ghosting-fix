@@ -6,9 +6,18 @@
 #include <string.h>
 #include "x56_repair.h"
 
+static void print(const char *phase, double t, const unsigned char *r)
+{
+	printf("%s;%.4f;", phase, t);
+	for (int i = 0; i < X56_REPORT_SIZE; i++)
+		printf("%02x", r[i]);
+	putchar('\n');
+}
+
 int main(void)
 {
-	struct x56_state s = { 0 };
+	struct x56_state s = { .timer = 1 };
+	double last = 0;
 	char line[1024];
 
 	while (fgets(line, sizeof(line), stdin)) {
@@ -29,11 +38,14 @@ int main(void)
 			sscanf(hex + 2 * i, "%2x", &v);
 			r[i] = v;
 		}
+		/* what the timer does in the kernel */
+		if (s.wait && t > last + X56_WAIT_NS / 1e9) {
+			x56_confirm(&s, (unsigned long long)((last + 1) * 1e9) + X56_WAIT_NS);
+			print(phase, last + X56_WAIT_NS / 1e9, s.good);
+		}
+		last = t;
 		x56_repair(&s, r, (unsigned long long)((t + 1) * 1e9));
-		printf("%s;%.4f;", phase, t);
-		for (i = 0; i < X56_REPORT_SIZE; i++)
-			printf("%02x", r[i]);
-		putchar('\n');
+		print(phase, t, r);
 	}
 	return 0;
 }

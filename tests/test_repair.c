@@ -46,7 +46,7 @@ static double sweep(double x, int *dir, double speed)
 /* Levers sweeping, 1 % corrupted reports, some torn samples */
 static void test_motion(int linked, double speed)
 {
-	struct x56_state s = { 0 };
+	struct x56_state s = { .timer = 1 };
 	double left = 500, right = linked ? 500 : 300;
 	int dl = 1, dr = 1;
 	long n = 300000, bad = 0, ghosts = 0, wl = 0, wr = 0;
@@ -83,39 +83,111 @@ static void test_motion(int linked, double speed)
 	check(wl * 2000 < n && wr * 2000 < n, what, wl, wr);
 }
 
-/* A short press must never be lost, wherever the left lever rests */
-static void test_presses(void)
+/* One report, then silence for gap: like the kernel, with its timer. Is button b down? */
+static int step(struct x56_state *s, unsigned char *r, unsigned long long *t,
+		unsigned long long gap, int b)
+{
+	x56_repair(s, r, *t);
+	if (s->wait && gap > X56_WAIT_NS)
+		x56_confirm(s, *t + X56_WAIT_NS);
+	*t += gap;
+	return s->good[(b + 20) / 8] >> ((b + 20) % 8) & 1;
+}
+
+/*
+ * A short press must never be lost, wherever the left lever rests: seen within
+ * 25 ms, whether the throttle goes silent or keeps sending reports.
+ */
+static void test_presses(int timer)
+{
+	long lost = 0, total = 0;
+
+	for (int busy = 0; busy < 2; busy++)
+		for (int left = 0; left < 1024; left++)
+			for (int b = 0; b < 32; b++) {
+				struct x56_state s = { .timer = timer };
+				unsigned long long base = 1ULL << 33, t = 1000 * MS;
+				unsigned char r[13];
+				int seen = 0, stuck = 1;
+
+				for (int k = 0; k < 4; k++) {
+					make(r, left, 1023, base);
+					r[10] += k & 1;
+					step(&s, r, &t, k < 3 || busy ? 16 * MS : 500 * MS, b);
+				}
+				for (int k = 0; k < (busy ? 3 : 1); k++) {
+					make(r, left, 1023, base | 1ULL << b);
+					r[10] += !(k & 1);
+					seen |= step(&s, r, &t, busy ? 16 * MS : 120 * MS, b);
+				}
+				for (int k = 0; k < (busy ? 3 : 1); k++) {
+					make(r, left, 1023, base);
+					r[10] += !(k & 1);
+					stuck &= step(&s, r, &t, busy ? 16 * MS : 120 * MS, b);
+				}
+				lost += !seen || stuck;
+				total++;
+			}
+	check(!lost, timer ? "levers at rest: lost or stuck presses / presses" :
+	      "same without a timer", lost, total);
+}
+
+/*
+ * Left lever at rest near its stop, an axis flickering: a copy can come alone in
+ * a report. Seen in game: button 13 pressed for 8 and 16 ms, lever at 1.
+ */
+static void test_lone_ghosts(void)
+{
+	long shown = 0, total = 0;
+
+	for (int left = 1; left <= 8; left *= 2)
+		for (int i = 3; i < 6; i++)
+			for (int gap = 8; gap <= 24; gap += 8) {
+				struct x56_state s = { .timer = 1 };
+				unsigned long long t = 1000 * MS;
+				unsigned char r[13];
+
+				for (int k = 0; k < 8; k++) {
+					make(r, left, 1023, 1ULL << 33);
+					r[10] += k & (k < 4);
+					if (k == 5)
+						r[i] = left;
+					step(&s, r, &t, gap * MS, 0);
+					shown += s.good[i] != 0;
+				}
+				total++;
+			}
+	check(!shown, "lever at 1, 2, 4 or 8: lone ghosts shown / ghosts", shown, total);
+}
+
+/* A press in the same report as an axis change, then silence */
+static void test_mixed_presses(void)
 {
 	long lost = 0, total = 0;
 
 	for (int left = 0; left < 1024; left++)
-		for (int b = 0; b < 32; b++) {
-			struct x56_state s = { 0 };
-			unsigned long long base = 1ULL << 33, t = 1000 * MS;
+		for (int b = 4; b < 32; b++) {
+			struct x56_state s = { .timer = 1 };
+			unsigned long long t = 1000 * MS;
 			unsigned char r[13];
-			int seen, freed;
 
-			make(r, left, 1023, base);
-			x56_repair(&s, r, t);
-			make(r, left, 1023, base);
-			x56_repair(&s, r, t += 8 * MS);
-			make(r, left, 1023, base | 1ULL << b);
-			x56_repair(&s, r, t += 500 * MS);
-			seen = r[(b + 20) / 8] >> ((b + 20) % 8) & 1;
-			make(r, left, 1023, base);
-			x56_repair(&s, r, t += 120 * MS);
-			freed = !(r[(b + 20) / 8] >> ((b + 20) % 8) & 1);
-			lost += !seen || !freed;
+			for (int k = 0; k < 6; k++) {
+				make(r, left, 1023, 1ULL << 33);
+				r[11] += k & 1;
+				step(&s, r, &t, 16 * MS, b);
+			}
+			make(r, left, 1023, 1ULL << 33 | 1ULL << b);
+			lost += !step(&s, r, &t, 150 * MS, b);
 			total++;
 		}
-	check(!lost, "levers at rest: lost or stuck presses / presses", lost, total);
+	check(!lost, "press along with an axis change: lost / presses", lost, total);
 }
 
 /* Sequence seen on a real throttle: 259 sent as 3 (torn). It used to oscillate. */
 static void test_torn(void)
 {
 	static const int path[] = { 307, 298, 278, 268, 259, 241, 225, 216, 200, 191, 183, 167 };
-	struct x56_state s = { 0 };
+	struct x56_state s = { .timer = 1 };
 	int wrong = 0;
 
 	for (int k = 0; k < 12; k++) {
@@ -133,7 +205,7 @@ static void test_torn(void)
 /* The left lever at rest jumps alone to 144 for one report */
 static void test_lone_jump(void)
 {
-	struct x56_state s = { 0 };
+	struct x56_state s = { .timer = 1 };
 	int wrong = 0;
 
 	for (int k = 0; k < 6; k++) {
@@ -153,7 +225,10 @@ int main(void)
 	for (int linked = 0; linked < 2; linked++)
 		for (int k = 0; k < 3; k++)
 			test_motion(linked, speeds[k]);
-	test_presses();
+	test_presses(1);
+	test_presses(0);
+	test_mixed_presses();
+	test_lone_ghosts();
 	test_torn();
 	test_lone_jump();
 	printf("%s\n", failures ? "SOME TESTS FAILED" : "all tests passed");

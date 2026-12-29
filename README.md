@@ -116,9 +116,21 @@ To unload the fix until the throttle is plugged in again:
 sudo sh -c 'for d in /sys/bus/hid/devices/0003:0738:A221.*; do udev-hid-bpf remove "$d"; done'
 ```
 
+## Catch a ghost press in game
+
+Some ghosts are too rare for a test of a few minutes. `tools/x56_watch.py` records the throttle while you play. Keep it in the same folder as `x56_ghost.py`:
+
+```bash
+python3 tools/x56_watch.py
+```
+
+Play as usual. If you see a ghost press, press **K1 up** right after it (or choose another button with `--mark`). Stop with Ctrl+C: it lists the presses that are too short to be real, and those just before each marker. One hour makes a file of about 2 MB.
+
+Then open a [**Ghost press in game**](../../issues/new?template=ghost-in-game.md) issue and attach the CSV file. Lost presses are welcome there too.
+
 ### Please share your results
 
-Good or bad, [open an issue](../../issues/new/choose) with both CSV files. They contain the raw reports and the date and time of the test: no user name, no path, no serial number. I would especially like to hear from owners of an older **Saitek-branded** X-56 (Rhino) and from users of other distributions.
+Good or bad, [open an issue](../../issues/new/choose) with your CSV files. They contain the raw reports and the date and time of the test: no user name, no path, no serial number. I would especially like to hear from owners of an older **Saitek-branded** X-56 (Rhino) and from users of other distributions.
 
 ## Test results
 
@@ -135,11 +147,17 @@ Both throttles are Logitech-branded.
 
 The two remaining reports are one single ghost of about 16 ms. All these files are in [`captures/`](captures), with the commands to redo the replay yourself.
 
-**Live tests of this version on throttle 1** (two runs, 16267 reports): no ghost press, no lever jump, 120 short presses out of 120 seen and released.
+**In game, this version, throttle 1:** 54 minutes of Elite Dangerous recorded with `x56_watch.py`, left lever mostly at its stop. 78 presses, all between 128 and 392 ms: no ghost press seen, by me or in the recording.
 
-**Suspend and resume:** the program was still loaded afterwards (one try).
+The previous version let two very short presses through (8 and 16 ms) in a similar session of 66 minutes. They were almost certainly ghosts, and they are the reason for this version.
 
-**Not tested:** a Saitek-branded X-56, this exact version live on throttle 2 (an earlier one was), long gaming sessions with this version, and any other PC.
+**Guided tests, previous version, throttle 1** (two runs, 16267 reports): no ghost press, no lever jump, 120 short presses out of 120 seen and released.
+
+**Suspend and resume:** the previous version was still loaded afterwards (one try).
+
+**Kernels:** this version was also tested in virtual machines with Linux 6.17 and 7.3, on a simulated throttle.
+
+**Not tested:** a Saitek-branded X-56, this version live on throttle 2 (an earlier one was), and any other PC.
 
 ## What is in this repository
 
@@ -147,14 +165,14 @@ The two remaining reports are one single ghost of about 16 ms. All these files a
 |---|---|
 | [`dist/`](dist) | Compiled program, ready to install, and its checksum |
 | [`src/`](src) | Source: the kernel program and the repair rule |
-| [`tools/`](tools) | `x56_ghost.py`, to measure a throttle and test the fix |
+| [`tools/`](tools) | `x56_ghost.py`, to measure a throttle and test the fix; `x56_watch.py`, to record it in game |
 | [`captures/`](captures) | Real reports from two throttles |
 | [`tests/`](tests) | Automatic tests, no throttle needed |
 
 ## Known limits
 
-- A very rare ghost can still get through, mostly when the left lever trembles at its stop.
-- While the levers move, a real press may arrive one report (8 ms) late.
+- A rare ghost can still get through when the left lever rests near its stop **and** the throttle sends nothing for 25 ms right after it. In that case it looks exactly like a real press.
+- While the levers move, a real press may arrive one report (8 ms) late. With the left lever near its stop, a press of some buttons may arrive up to 25 ms late.
 - The right lever may be off by a few percent for a single report when its byte was corrupted.
 - If you close and reopen the throttle within 30 s, the very first report may be wrong.
 - It targets the throttle only. The X-56 stick (`0738:2221`) is left alone.
@@ -163,10 +181,10 @@ The two remaining reports are one single ghost of about 16 ms. All these files a
 
 A byte that changes **and** looks like the left lever is held back for one report. It is accepted if it is still there in the next one. The rest is about not harming real input:
 
-- A single button that changes while nothing else does is a real press, and goes through at once.
+- A single button that changes while nothing else does is nearly always a real press, and goes through at once. The exception is when it could be a copy of the left lever: resting at 1, for example, the lever looks just like H or TGL1 down. That press waits for the next report, or for 25 ms if none comes.
 - The two levers share bytes 1 and 2, so a doubtful value there is rebuilt from the motion of the levers.
 
-The whole rule is in [`src/x56_repair.h`](src/x56_repair.h), about 300 lines of commented C.
+The whole rule is in [`src/x56_repair.h`](src/x56_repair.h), about 350 lines of commented C. The timer is in the [kernel program](src/0010-Saitek__X56-Throttle.bpf.c).
 
 ## Build
 

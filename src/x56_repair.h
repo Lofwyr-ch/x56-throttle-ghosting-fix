@@ -29,6 +29,8 @@
 #define X56_LONE_JUMP       60              /* lone jump of byte 0 */
 #define X56_RIGHT_DEV       16              /* right lever: accepted deviation */
 #define X56_HALF_STEP       32              /* half a step of byte 2 */
+#define X56_WAIT_NS         25000000ULL     /* 25 ms: longest wait for a doubtful press */
+#define X56_WAIT_MARGIN     2               /* doubtful: this close to the left lever */
 #define X56_RIGHT_SPEED_MAX 128             /* beyond this, ignore the right lever speed */
 #define X56_LEFT_SPEED_MAX  160             /* same for the left lever */
 
@@ -39,6 +41,9 @@ struct x56_state {
 	unsigned short held;		/* bit i: byte i was held back last time */
 	int speed;			/* last move of the left lever, signed */
 	int right_speed;		/* same for the right lever */
+	unsigned char timer;		/* 1 if the caller calls x56_confirm() */
+	unsigned char wait;		/* byte waiting for a confirmation, or 0 */
+	unsigned char wait_value;	/* its value */
 	unsigned int count;		/* counter, for information only */
 };
 
@@ -74,24 +79,27 @@ x56_looks_like_left(unsigned char v, int x, int tol)
  * A real press or release: a single button changes, and nothing else in the
  * report. The throttle only sends a report when something changes, so a copy
  * of the lever nearly always comes along with another change.
+ * Returns the byte that changed, or 0.
  */
 static __attribute__((always_inline)) inline int
-x56_lone_press(const unsigned char *good, const unsigned char *r)
+x56_lone_press(const unsigned char *good, const unsigned char *r, unsigned short held)
 {
-	int i, bytes = 0;
+	int i, byte = 0, bytes = 0;
 	unsigned char d = 0, bit;
 
 	for (i = 0; i < X56_REPORT_SIZE; i++) {
 		bit = good[i] ^ r[i];
-		if (!bit)
+		/* an axis held back last time is not a new change */
+		if (!bit || (i > 6 && (held & (1 << i))))
 			continue;
 		/* buttons: bytes 3 to 6, and bits 4-7 of byte 2 */
 		if (i < 2 || i > 6 || (i == 2 && (bit & 0x0f)))
 			return 0;
 		d = bit;
+		byte = i;
 		bytes++;
 	}
-	return bytes == 1 && !(d & (d - 1));
+	return bytes == 1 && !(d & (d - 1)) ? byte : 0;
 }
 
 /* Repairs r in place. */
@@ -102,6 +110,7 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	unsigned char raw[X56_REPORT_SIZE];
 	int i, x, step, prev, w, tol, pause, n = 0;
 	int jump = 0, released, right, expected, dev, right_jumps, high_wrong, y, press;
+	unsigned int diff;
 
 	/*
 	 * First report, or a very long silence: the throttle was probably closed
@@ -111,6 +120,7 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 		for (i = 0; i < X56_REPORT_SIZE; i++)
 			e->good[i] = r[i];
 		e->ready = 1;
+		e->wait = 0;
 		e->held = 0;
 		e->speed = 0;
 		e->right_speed = 0;
@@ -118,6 +128,7 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 		return;
 	}
 	pause = now - e->time >= X56_PAUSE_NS;
+	e->wait = 0;
 	for (i = 0; i < X56_REPORT_SIZE; i++)
 		raw[i] = r[i];
 
@@ -201,7 +212,21 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 		y -= 64;
 	high_wrong = x56_left(r) != x;
 
-	press = x56_lone_press(e->good, r);
+	press = x56_lone_press(e->good, r, e->held);
+	/*
+	 * Nearly always is not always: with the lever resting at 1, 2, 4 or 8, a
+	 * copy can come alone and look exactly like a press. A copy is gone in
+	 * the next report, a press is not. So wait for that report; if none
+	 * comes, x56_confirm() lets the press through.
+	 */
+	if (e->timer && press >= 2 && press <= 6 && !(e->held & (1 << press)) &&
+	    x56_looks_like_left(r[press], x, X56_WAIT_MARGIN)) {
+		e->wait = press;
+		e->wait_value = r[press];
+		r[press] = e->good[press];
+		held |= 1 << press;
+		e->count++;
+	}
 	if (!press && !(e->held & 4) && r[2] != e->good[2] && x56_looks_like_left(r[2], x, tol) &&
 	    (((r[2] ^ e->good[2]) & 0xf0) ||
 	     /* buttons unchanged: rare case, wider threshold */
@@ -269,6 +294,36 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	for (i = 0; i < X56_REPORT_SIZE; i++)
 		e->good[i] = r[i];
 	e->held = held;
+
+	/*
+	 * A press can also coincide with another change, and be the last report
+	 * before a silence: the timer covers that one too. Not if several buttons
+	 * changed at once, nobody does that.
+	 */
+	diff = (raw[3] ^ r[3]) | (raw[4] ^ r[4]) << 8 | (raw[5] ^ r[5]) << 16 |
+	       (unsigned int)(raw[6] ^ r[6]) << 24;
+	if (e->timer && !e->wait && diff && !(diff & (diff - 1))) {
+		i = diff >> 24 ? 6 : diff >> 16 ? 5 : diff >> 8 ? 4 : 3;
+		e->wait_value = e->good[i] ^ (diff >> (8 * (i - 3)));
+		e->wait = i;
+	}
+}
+
+/*
+ * No report came after a doubtful press: it is real. To be called X56_WAIT_NS
+ * after x56_repair() if e->wait is set. The report to send is then in e->good.
+ */
+static __attribute__((always_inline)) inline void
+x56_confirm(struct x56_state *e, unsigned long long now)
+{
+	unsigned char i = e->wait;
+
+	/* a newer report came in between, with its own timer */
+	if (i < 2 || i > 6 || now - e->time < X56_WAIT_NS - 5000000ULL)
+		return;
+	e->good[i] = e->wait_value;
+	e->held &= ~(1 << i);
+	e->wait = 0;
 }
 
 #endif
