@@ -4,7 +4,7 @@ Fixes the ghost button presses and axis jumps of the **Saitek / Logitech X-56 th
 
 It is a small [HID-BPF](https://docs.kernel.org/hid/hid-bpf.html) program. The kernel repairs the throttle's reports **before** any game sees them. Nothing runs in the background, there is nothing to start before you play, and nothing is written to the throttle.
 
-> **Status: works for me, needs more testers.** Tested on two throttles and one PC (CachyOS). See [Test results](#test-results).
+> **Status: works for me, needs more testers.** Tested on two Logitech-branded throttles and one PC (CachyOS). See [Test results](#test-results).
 
 ## Is this your problem?
 
@@ -47,6 +47,16 @@ Two different throttles do exactly the same thing, so worn parts are an unlikely
 | Debian testing / unstable | `udev-hid-bpf`, `bpftool` |
 
 I only tested the Arch packages.
+
+### Saitek or Logitech?
+
+Both versions should show up as `0738:a221`, the ID this program looks for. Linux calls them "Mad Catz / Saitek" either way, whatever the label says. Check yours with:
+
+```bash
+lsusb -d 0738:
+```
+
+The program also checks the format of the reports before it accepts a throttle. If an older model used another format, the program would simply not load.
 
 ## Install
 
@@ -108,9 +118,11 @@ sudo sh -c 'for d in /sys/bus/hid/devices/0003:0738:A221.*; do udev-hid-bpf remo
 
 ### Please share your results
 
-Good or bad, [open an issue](../../issues/new/choose) with both CSV files. They contain the raw reports and the date and time of the test: no user name, no path, no serial number. I would especially like to hear from owners of a **Logitech-branded** X56 and from users of other distributions.
+Good or bad, [open an issue](../../issues/new/choose) with both CSV files. They contain the raw reports and the date and time of the test: no user name, no path, no serial number. I would especially like to hear from owners of an older **Saitek-branded** X-56 (Rhino) and from users of other distributions.
 
 ## Test results
+
+Both throttles are Logitech-branded.
 
 **Raw captures, replayed through the fix:**
 
@@ -127,7 +139,7 @@ The two remaining reports are one single ghost of about 16 ms. All these files a
 
 **Suspend and resume:** the program was still loaded afterwards (one try).
 
-**Not tested:** this exact version live on throttle 2 (an earlier one was), long gaming sessions with this version, and any other PC.
+**Not tested:** a Saitek-branded X-56, this exact version live on throttle 2 (an earlier one was), long gaming sessions with this version, and any other PC.
 
 ## What is in this repository
 
