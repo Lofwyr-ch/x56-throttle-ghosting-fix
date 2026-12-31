@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-2.0-only
+/* SPDX-License-Identifier: GPL-2.0-or-later
  *
  * Repairs corrupted reports of the Saitek/Logitech X-56 throttle (0738:a221).
  *

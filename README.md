@@ -259,4 +259,4 @@ Not affiliated with Logitech, Saitek or Mad Catz.
 
 ## License
 
-[GPL-2.0-only](LICENSE)
+[GPL-2.0-only](LICENSE), with one exception: the repair rule, [`src/x56_repair.h`](src/x56_repair.h), is **GPL-2.0-or-later**, so that GPL-3.0 projects can use it too, for a Windows version for example. It is plain C and does not depend on Linux.
