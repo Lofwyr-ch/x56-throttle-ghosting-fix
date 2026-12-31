@@ -27,19 +27,26 @@ def clock(t):
     return time.strftime("%H:%M:%S", time.localtime(t))
 
 
+def is_copy(reports, k, n):
+    """The defect: does the byte of button n hold the position of the left lever, now or in the next report?"""
+    value = reports[k][2][(n + 19) // 8]
+    near = [reports[j][2][0] for j in (k, k + 1) if j < len(reports)]
+    return any(abs((value - x + 128) % 256 - 128) <= 3 for x in near)
+
+
 def presses(reports):
-    """[(start, duration or None if still down, button, left lever)] in order of start."""
+    """[(start, duration or None if still down, button, left lever, looks like a copy)] in order of start."""
     out, down, before = [], {}, None
-    for _, t, r in reports:
+    for k, (_, t, r) in enumerate(reports):
         now = g.pressed(r)
         if before is not None:
             for n in sorted(now - before):
                 down[n] = len(out)
-                out.append((t, None, n, g.levers(r)[0]))
+                out.append((t, None, n, g.levers(r)[0], is_copy(reports, k, n)))
             for n in before - now:
                 if n in down:
-                    start, _, _, lever = out[down[n]]
-                    out[down.pop(n)] = (start, t - start, n, lever)
+                    start, _, _, lever, copy = out[down[n]]
+                    out[down.pop(n)] = (start, t - start, n, lever, copy)
         before = now
     return out
 
@@ -49,16 +56,19 @@ def summary(reports, mark):
         print("No report received: did anything move?")
         return
     found = presses(reports)
-    short = [p for p in found if p[1] is not None and p[1] < SHORT]
+    short = [p for p in found if p[1] is not None and p[1] < SHORT and p[4]]
+    quick = [p for p in found if p[1] is not None and p[1] < SHORT and not p[4]]
     marks = [p for p in found if p[2] == mark]
     print(f"\n{len(reports)} reports in {(reports[-1][1] - reports[0][1]) / 60:.0f} min, "
           f"{len(found)} presses, {len(marks)} marker(s)")
-    print(f"\nPresses shorter than {SHORT * 1000:.0f} ms, probably ghosts: {len(short) or 'none'}")
-    for t, d, n, lever in short:
+    print(f"\nPresses shorter than {SHORT * 1000:.0f} ms that match the left lever, probably ghosts: {len(short) or 'none'}")
+    for t, d, n, lever, _ in short:
         print(f"  {clock(t)}  {g.name(n):22s} {d * 1000:4.0f} ms   left lever at {lever}")
+    if quick:
+        print(f"Other presses that short: {len(quick)}. They do not match the left lever: quick taps, most likely.")
     for t, *_ in marks:
         print(f"\nBefore the marker at {clock(t)}:")
-        for start, d, n, lever in [p for p in found if t - 30 <= p[0] < t][-5:]:
+        for start, d, n, lever, _ in [p for p in found if t - 30 <= p[0] < t][-5:]:
             print(f"  {clock(start)}  {g.name(n):22s} {'held' if d is None else f'{d * 1000:4.0f} ms'}   left lever at {lever}")
     print("\nA ghost can also last longer when nothing moves: trust your markers, not only this list.")
 

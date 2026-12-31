@@ -4,3 +4,7 @@ x56-capture-*.csv
 x56-verify-*.csv
 repaired.csv
 x56-watch-*.csv
+module/*
+!module/hid-x56-throttle.c
+!module/Makefile
+!module/dkms.conf

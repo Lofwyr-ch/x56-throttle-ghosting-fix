@@ -12,7 +12,8 @@ Real reports from two X-56 throttles, read from `hidraw`. One line per report: `
 | `throttle1-fast-raw.csv` | no | 4485 | 86 |
 | `throttle2-left-lever-raw.csv` | no | 3870 | 22 |
 | `throttle2-all-axes-raw.csv` | no | 16467 | 117, with `--ignore 2` |
-| `throttle1-with-fix.csv` | **yes** | 7599 | 0 |
+| `throttle1-continuous-raw.csv` | no, but continuous reports | 19814 | 284 |
+| `throttle1-with-fix.csv` | **yes** (an early version) | 7599 | 0 |
 
 On throttle 2, the push button of the F wheel is worn and triggers when the wheel turns. Those presses are real contacts, not the defect, hence `--ignore 2`.
 

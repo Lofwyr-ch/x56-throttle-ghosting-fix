@@ -183,6 +183,40 @@ static void test_mixed_presses(void)
 	check(!lost, "press along with an axis change: lost / presses", lost, total);
 }
 
+/*
+ * Both levers at rest, then moving off: the copy already holds the next position
+ * of the left lever. Seen in game with continuous reports.
+ */
+static void test_starting_lever(void)
+{
+	long shown = 0, total = 0;
+
+	for (int left = 36; left < 988; left++)
+		for (int d = -12; d <= 12; d++)
+			for (int i = 2; i < 7; i++) {
+				struct x56_state s = { .timer = 1 };
+				unsigned long long t = 1000 * MS;
+				unsigned char r[13], clean[7];
+
+				for (int k = 0; k < 9; k++) {
+					int pos = left + (k > 5 ? d * (k - 5) : 0);
+
+					make(r, pos, pos, 1ULL << 33);
+					for (int j = 0; j < 7; j++)
+						clean[j] = r[j];
+					if (k == 5)
+						r[i] = left + d;
+					x56_repair(&s, r, t);
+					t += 8 * MS;
+					for (int j = 3; j < 7; j++)
+						shown += r[j] != clean[j];
+					shown += (r[2] ^ clean[2]) >> 4 != 0;
+				}
+				total++;
+			}
+	check(!shown, "levers moving off: ghosts shown / ghosts", shown, total);
+}
+
 /* Sequence seen on a real throttle: 259 sent as 3 (torn). It used to oscillate. */
 static void test_torn(void)
 {
@@ -229,6 +263,7 @@ int main(void)
 	test_presses(0);
 	test_mixed_presses();
 	test_lone_ghosts();
+	test_starting_lever();
 	test_torn();
 	test_lone_jump();
 	printf("%s\n", failures ? "SOME TESTS FAILED" : "all tests passed");

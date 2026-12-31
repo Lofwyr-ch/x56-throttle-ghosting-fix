@@ -7,7 +7,9 @@
  * that same report.
  *
  * The fix: a byte that changes AND looks like the left lever is held back. It
- * is accepted if it still differs in the next report.
+ * is accepted if it still differs in the next report. Buttons must differ in two
+ * more reports: at 125 reports per second, two copies in a row on the same byte
+ * would show up every hour or so.
  *
  * Report layout:
  *   byte 0, byte 1 bits 0-1           left lever, 10 bits
@@ -23,13 +25,14 @@
 
 #define X56_REPORT_SIZE     13
 #define X56_PAUSE_NS        40000000ULL     /* 40 ms without a report: levers at rest */
-#define X56_STALE_NS        30000000000ULL  /* 30 s: the remembered state is stale */
 #define X56_RESTART_MAX     32              /* impossible move right after a pause */
 #define X56_SLOW            8               /* lever slow or stopped */
 #define X56_LONE_JUMP       60              /* lone jump of byte 0 */
 #define X56_RIGHT_DEV       16              /* right lever: accepted deviation */
 #define X56_HALF_STEP       32              /* half a step of byte 2 */
 #define X56_WAIT_NS         25000000ULL     /* 25 ms: longest wait for a doubtful press */
+#define X56_FLOW_NS         12000000ULL     /* 12 ms: reports keep coming, one every 8 ms */
+#define X56_START_MARGIN    12              /* first step of a lever that starts to move */
 #define X56_WAIT_MARGIN     2               /* doubtful: this close to the left lever */
 #define X56_RIGHT_SPEED_MAX 128             /* beyond this, ignore the right lever speed */
 #define X56_LEFT_SPEED_MAX  160             /* same for the left lever */
@@ -39,6 +42,7 @@ struct x56_state {
 	unsigned char good[X56_REPORT_SIZE];	/* last repaired report */
 	unsigned char ready;		/* 0 before the first report */
 	unsigned short held;		/* bit i: byte i was held back last time */
+	unsigned short held_twice;	/* bit i: and the time before too */
 	int speed;			/* last move of the left lever, signed */
 	int right_speed;		/* same for the right lever */
 	unsigned char timer;		/* 1 if the caller calls x56_confirm() */
@@ -106,28 +110,34 @@ x56_lone_press(const unsigned char *good, const unsigned char *r, unsigned short
 static __attribute__((always_inline)) inline void
 x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 {
-	unsigned short held = 0;
+	unsigned short held = 0, sure;
 	unsigned char raw[X56_REPORT_SIZE];
-	int i, x, step, prev, w, tol, pause, n = 0;
+	int i, x, step, prev, w, tol, tight, pause, margin, n = 0;
 	int jump = 0, released, right, expected, dev, right_jumps, high_wrong, y, press;
 	unsigned int diff;
 
-	/*
-	 * First report, or a very long silence: the throttle was probably closed
-	 * and opened again, and the remembered state is worthless.
-	 */
-	if (!e->ready || now - e->time > X56_STALE_NS) {
+	/* first report: nothing to compare it with */
+	if (!e->ready) {
 		for (i = 0; i < X56_REPORT_SIZE; i++)
 			e->good[i] = r[i];
 		e->ready = 1;
 		e->wait = 0;
 		e->held = 0;
+		e->held_twice = 0;
 		e->speed = 0;
 		e->right_speed = 0;
 		e->time = now;
 		return;
 	}
 	pause = now - e->time >= X56_PAUSE_NS;
+	/* bytes held back long enough: buttons twice, axes once */
+	sure = (e->held & ~0x7c) | (e->held_twice & 0x7c);
+	/*
+	 * A lever that starts to move: the copy already holds its next position,
+	 * which this report does not show yet. Only while reports keep coming:
+	 * the next one is then near, so holding back a real press costs little.
+	 */
+	margin = now - e->time < X56_FLOW_NS ? X56_START_MARGIN : 0;
 	e->wait = 0;
 	for (i = 0; i < X56_REPORT_SIZE; i++)
 		raw[i] = r[i];
@@ -179,10 +189,13 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 
 	/*
 	 * Tolerance grows with the lever speed. With the lever at rest, a copy
-	 * equals byte 0 exactly, hence no tolerance at all.
+	 * equals byte 0, or is very close if the lever starts to move.
 	 */
 	w = x56_abs(step) > x56_abs(prev) ? x56_abs(step) : x56_abs(prev);
-	tol = w ? 2 + 2 * w : 0;
+	tight = w ? 2 + 2 * w : 0;
+	tol = tight;
+	if (tol < margin)
+		tol = margin;
 	/* an impossible speed must not be used for the next report */
 	e->speed = x56_abs(step) > X56_LEFT_SPEED_MAX ? 0 : (released ? step >> 1 : step);
 	e->time = now;
@@ -216,21 +229,24 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	/*
 	 * Nearly always is not always: with the lever resting at 1, 2, 4 or 8, a
 	 * copy can come alone and look exactly like a press. A copy is gone in
-	 * the next report, a press is not. So wait for that report; if none
+	 * the next report, a press is not. So wait for the next reports; if none
 	 * comes, x56_confirm() lets the press through.
 	 */
-	if (e->timer && press >= 2 && press <= 6 && !(e->held & (1 << press)) &&
-	    x56_looks_like_left(r[press], x, X56_WAIT_MARGIN)) {
+	if (e->timer && press >= 2 && press <= 6 && !(sure & (1 << press)) &&
+	    x56_looks_like_left(r[press], x, margin ? margin : X56_WAIT_MARGIN)) {
 		e->wait = press;
 		e->wait_value = r[press];
 		r[press] = e->good[press];
 		held |= 1 << press;
 		e->count++;
 	}
-	if (!press && !(e->held & 4) && r[2] != e->good[2] && x56_looks_like_left(r[2], x, tol) &&
-	    (((r[2] ^ e->good[2]) & 0xf0) ||
-	     /* buttons unchanged: rare case, wider threshold */
-	     (!high_wrong && x56_abs(y - expected) <= dev &&
+	if (!press && r[2] != e->good[2] &&
+	    ((((r[2] ^ e->good[2]) & 0xf0) && !(sure & 4) &&
+	      x56_looks_like_left(r[2], x, tol)) ||
+	     /* buttons unchanged: rare case, wider threshold for the right lever */
+	     (!((r[2] ^ e->good[2]) & 0xf0) && !(e->held & 4) &&
+	      x56_looks_like_left(r[2], x, tight) &&
+	      !high_wrong && x56_abs(y - expected) <= dev &&
 	      x56_abs(x56_right(r) - expected) > X56_HALF_STEP + dev))) {
 		r[2] = (e->good[2] & 0xf0) | ((y >> 6) & 0x0f);
 		held |= 4;
@@ -256,12 +272,12 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	}
 
 	for (i = 3; i < X56_REPORT_SIZE; i++) {
-		if (press || r[i] == e->good[i] || (e->held & (1 << i)))
+		if (press || r[i] == e->good[i] || (sure & (1 << i)))
 			continue;
 		/*
 		 * Axes: the left lever may flicker by one unit between two reports.
-		 * Buttons keep a zero tolerance at rest, otherwise a short press
-		 * could be lost.
+		 * Buttons keep a zero tolerance in a quiet throttle, otherwise a
+		 * short press could be lost.
 		 */
 		if (!x56_looks_like_left(r[i], x, i > 6 && !tol ? 2 : tol))
 			continue;
@@ -293,6 +309,7 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	e->right_speed = x56_abs(step) > X56_RIGHT_SPEED_MAX ? 0 : step;
 	for (i = 0; i < X56_REPORT_SIZE; i++)
 		e->good[i] = r[i];
+	e->held_twice = e->held & held;
 	e->held = held;
 
 	/*
@@ -323,6 +340,7 @@ x56_confirm(struct x56_state *e, unsigned long long now)
 		return;
 	e->good[i] = e->wait_value;
 	e->held &= ~(1 << i);
+	e->held_twice &= ~(1 << i);
 	e->wait = 0;
 }
 

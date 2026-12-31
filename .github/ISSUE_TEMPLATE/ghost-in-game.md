@@ -11,6 +11,12 @@ labels: ghost-in-game
 
 ```
 
+**Was the module loaded?** Output of `sudo dmesg | grep x56-throttle`:
+
+```text
+
+```
+
 **Throttle** (Saitek or Logitech label):
 
 **Distribution and kernel** (`uname -r`):
@@ -27,4 +33,4 @@ labels: ghost-in-game
 
 ```
 
-**File:** please attach the `x56-watch-….csv` file, even if the summary shows nothing suspicious.
+**File:** please attach the `x56-watch-….csv` file, compressed (zip or gz), even if the summary shows nothing suspicious.

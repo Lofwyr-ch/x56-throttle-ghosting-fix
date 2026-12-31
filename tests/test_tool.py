@@ -78,6 +78,10 @@ def test_watch():
     assert [round(p[1], 3) for p in w.presses(rs)] == [.2, .3, .008, .3]
     text = quiet(w.summary, rs, 28)[1]
     assert "4 presses, 1 marker(s)" in text and "probably ghosts: 1" in text and "   8 ms" in text
+    # just as short, but nothing like the left lever: a quick tap, not a ghost
+    rs = [("play", t, bytes(make(1000, buttons=d))) for t, d in ((0, ()), (1, (13,)), (1.03, ()))]
+    text = quiet(w.summary, rs, 28)[1]
+    assert "probably ghosts: none" in text and "Other presses that short: 1" in text
 
 
 def test_captures():
@@ -86,7 +90,7 @@ def test_captures():
     replay = os.path.join(top, "build", "replay")
     for file, ignore, expected, ghosts_left in (("throttle1-slow-raw", (), 71, 0), ("throttle1-fast-raw", (), 86, 0),
                                                 ("throttle2-left-lever-raw", (), 22, 0),
-                                                ("throttle2-all-axes-raw", (2,), 117, 2), ("throttle1-with-fix", (), 0, None)):
+                                                ("throttle2-all-axes-raw", (2,), 117, 0), ("throttle1-continuous-raw", (), 284, 0), ("throttle1-with-fix", (), 0, None)):
         path, ignore = os.path.join(top, "captures", file + ".csv"), frozenset(ignore)
         assert sum(c[2] for c in g.glitches(g.without_presses(g.load(path)), ignore)) == expected, file
         if ghosts_left is None or not os.path.exists(replay):
