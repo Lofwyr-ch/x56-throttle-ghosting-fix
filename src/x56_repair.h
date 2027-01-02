@@ -315,11 +315,16 @@ x56_repair(struct x56_state *e, unsigned char *r, unsigned long long now)
 	/*
 	 * A press can also coincide with another change, and be the last report
 	 * before a silence: the timer covers that one too. Not if several buttons
-	 * changed at once, nobody does that.
+	 * changed at once, nobody does that. Buttons 1-4 share byte 2 with the
+	 * right lever: only their bits count.
 	 */
 	diff = (raw[3] ^ r[3]) | (raw[4] ^ r[4]) << 8 | (raw[5] ^ r[5]) << 16 |
 	       (unsigned int)(raw[6] ^ r[6]) << 24;
-	if (e->timer && !e->wait && diff && !(diff & (diff - 1))) {
+	i = (raw[2] ^ r[2]) & 0xf0;
+	if (e->timer && !e->wait && i && !diff && !(i & (i - 1))) {
+		e->wait_value = e->good[2] ^ i;
+		e->wait = 2;
+	} else if (e->timer && !e->wait && !i && diff && !(diff & (diff - 1))) {
 		i = diff >> 24 ? 6 : diff >> 16 ? 5 : diff >> 8 ? 4 : 3;
 		e->wait_value = e->good[i] ^ (diff >> (8 * (i - 3)));
 		e->wait = i;

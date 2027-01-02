@@ -160,27 +160,28 @@ static void test_lone_ghosts(void)
 	check(!shown, "lever at 1, 2, 4 or 8: lone ghosts shown / ghosts", shown, total);
 }
 
-/* A press in the same report as an axis change, then silence */
+/* A press or a release in the same report as an axis change, then silence */
 static void test_mixed_presses(void)
 {
 	long lost = 0, total = 0;
 
-	for (int left = 0; left < 1024; left++)
-		for (int b = 4; b < 32; b++) {
-			struct x56_state s = { .timer = 1 };
-			unsigned long long t = 1000 * MS;
-			unsigned char r[13];
+	for (int release = 0; release < 2; release++)
+		for (int left = 0; left < 1024; left++)
+			for (int b = 0; b < 32; b++) {
+				struct x56_state s = { .timer = 1 };
+				unsigned long long t = 1000 * MS, base = 1ULL << 33;
+				unsigned char r[13];
 
-			for (int k = 0; k < 6; k++) {
-				make(r, left, 1023, 1ULL << 33);
-				r[11] += k & 1;
-				step(&s, r, &t, 16 * MS, b);
+				for (int k = 0; k < 6; k++) {
+					make(r, left, 1023, release ? base | 1ULL << b : base);
+					r[11] += k & 1;
+					step(&s, r, &t, 16 * MS, b);
+				}
+				make(r, left, 1023, release ? base : base | 1ULL << b);
+				lost += step(&s, r, &t, 150 * MS, b) == release;
+				total++;
 			}
-			make(r, left, 1023, 1ULL << 33 | 1ULL << b);
-			lost += !step(&s, r, &t, 150 * MS, b);
-			total++;
-		}
-	check(!lost, "press along with an axis change: lost / presses", lost, total);
+	check(!lost, "press or release along with an axis change: lost / total", lost, total);
 }
 
 /*

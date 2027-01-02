@@ -41,11 +41,13 @@ after    ea fc 0f 00 00     00     20 88 80 82 80 21 00
 ```
 
 - It hits any byte, so it can press buttons on the base and on the grip, or move any axis.
-- It hit 0.6 to 1.9 % of the reports in my captures. The throttle sends up to 125 reports per second.
+- It hit 0.3 to 1.9 % of the reports in my captures. The throttle sends up to 125 reports per second.
 - By default, the throttle only sends a report when something changes. If nothing moves after a ghost, it **stays pressed**, up to 0.47 s in my captures.
 - When the throttle reports all the time, every 8 ms, the next report corrects it: that was true for all 284 corrupted bytes of a test of 2 min 40 s.
 
 Two different throttles do exactly the same thing, so worn parts are an unlikely cause. A firmware bug is likely, but I have not proven it.
+
+Not every X-56 has it, or not as much: another owner recorded [no corrupted byte in 19,577 reports](https://github.com/lambertoalmonacil/Yawbreaker/issues/1). My X-56 stick is clean too: none in 12,432 reports.
 
 ## Requirements
 
@@ -109,7 +111,13 @@ sudo bpftool prog show name x56_fix_event
 sudo dmesg | grep x56-throttle
 ```
 
+The module has its own version number. It has not changed since 0.9.0, so it keeps that number.
+
 From then on, both load by themselves, also after a reboot. DKMS rebuilds the module after a kernel update. If ghosts come back one day, run the two checks above first: the throttle keeps working when a part is missing, but without the full fix.
+
+### Update from 0.9.0 to 0.9.1
+
+Only the repair program changed. Download the new version, do step 1 again, then unplug the throttle and plug it in again.
 
 ## Uninstall
 
@@ -191,11 +199,15 @@ Both throttles are Logitech-branded.
 
 All these files are in [`captures/`](captures), with the commands to redo the replay yourself.
 
-**In game, version 0.9.0, throttle 1:** 1 h 58 min of Elite Dangerous recorded with `x56_watch.py`, in two sessions. 251 presses, no ghost press, neither seen by me nor found in the recordings. The left lever moved off more than 6700 times, and spent 12 minutes on the positions where a ghost looks exactly like a real press.
+**In game, version 0.9.0, throttle 1:** 4 h 19 min of Elite Dangerous recorded with `x56_watch.py`, in three sessions. 392 presses, no ghost press, neither seen by me nor found in the recordings. The left lever moved off more than 16000 times, and spent 43 minutes on the positions where a ghost looks exactly like a real press.
 
-**Earlier versions looked fine too, at first.** The first one published here had 5 clean hours in game, then 4 ghost presses in one evening. The next test version had 12 in half an hour. Version 0.9.0 was built from those recordings, but two hours are not a proof. [Tell me](../../issues/new/choose) if you see one.
+**Version 0.9.1** only changes how long a press or release of buttons 1 to 4 (E, F, G and I) can wait. It gives the same result as 0.9.0 on that last session of 1057165 reports. I have not played with it yet.
 
-**Simulation:** 38767 ghosts injected into the lever movements of a real session: no ghost press left, and no real press lost.
+**Earlier versions looked fine too, at first.** The first one published here had 5 clean hours in game, then 4 ghost presses in one evening. The next test version had 12 in half an hour. Version 0.9.0 was built from those recordings, but four hours are not a proof. [Tell me](../../issues/new/choose) if you see one.
+
+**Simulation, version 0.9.0:** 38767 ghosts injected into the lever movements of a real session: no ghost press left, and no real press lost.
+
+**Simulation, version 0.9.1:** 16714 ghosts injected into another session: one short ghost press left (see [Known limits](#known-limits)), and no real press lost. 0.9.0 gives the same result.
 
 **Kernels:** CachyOS 7.4 on the real throttle, and Linux 6.17 and 7.3 in virtual machines with a simulated one.
 
@@ -216,8 +228,9 @@ All these files are in [`captures/`](captures), with the commands to redo the re
 
 - **Without the module,** a ghost press can still get through when the throttle sends nothing for 25 ms right after it. In that case it looks exactly like a real press.
 - A press that could be a ghost is held back until it is confirmed: about 16 ms with the module, up to 25 ms or so without it. Most presses are not delayed.
+- A ghost can still show for about 24 ms if it hits exactly 16 ms after the real release of a button of the same group, with the left lever near the value of that group. It happened once in 16714 simulated ghosts, never in game so far.
 - Two corrupted reports in a row can make an axis jump for 8 ms, a few times per hour according to the simulation. This does not press any button.
-- The left lever may, very rarely, jump by about 5 % for 8 ms. This is another, much rarer defect of the throttle: once in the two hours above.
+- The left lever may, very rarely, jump by about 5 % for 8 ms. This is another, much rarer defect of the throttle: once in the four hours above.
 - If the throttle is reset without being unplugged or suspended, it may stop reporting continuously. Plug it in again.
 - It targets the throttle only. The X-56 stick (`0738:2221`) is left alone.
 
@@ -253,7 +266,8 @@ make test
 
 - By [Lofwyr](https://github.com/Lofwyr-ch): idea, captures and all the testing on real hardware.
 - The code and the analysis were written with an AI assistant (Claude). It is kernel-side code: read it before you load it. The kernel's BPF verifier also checks the repair program at load time, but not the module.
-- On Windows, [x56-ghost-buster](https://github.com/eyildirir/x-56-ghost-buster) filters ghost presses with a different approach.
+- The delay on buttons 1 to 4, fixed in 0.9.1, was found by [lambertoalmonacil](https://github.com/lambertoalmonacil) while porting the repair rule to Rust.
+- On Windows, [Yawbreaker](https://github.com/lambertoalmonacil/Yawbreaker) (1.7.0 or newer) includes that port. [x56-ghost-buster](https://github.com/eyildirir/x-56-ghost-buster) filters ghost presses with a different approach.
 
 Not affiliated with Logitech, Saitek or Mad Catz.
 
